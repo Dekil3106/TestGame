@@ -74,4 +74,177 @@
       font-size: 18px;
       font-weight: 700;
       background: #1a73e8;
+      color: #fff;
+    }
+    button:active {
+      transform: scale(0.96);
+    }
+    .ghost {
+      visibility: hidden;
+    }
+    .small {
+      padding: 10px 12px;
+      font-size: 14px;
+      background: #5f6368;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="title" id="title">Player</div>
+    <button class="small" onclick="resetGame()">Reset</button>
+  </div>
+
+  <div class="status" id="status">Loading...</div>
+  <div class="board" id="board"></div>
+
+  <div class="controls">
+    <div class="ghost">.</div>
+    <button onclick="moveDir('up')">▲</button>
+    <div class="ghost">.</div>
+
+    <button onclick="moveDir('left')">◀</button>
+    <div class="ghost">.</div>
+    <button onclick="moveDir('right')">▶</button>
+
+    <div class="ghost">.</div>
+    <button onclick="moveDir('down')">▼</button>
+    <div class="ghost">.</div>
+  </div>
+
+  <!-- Firebase compat CDN để code ngắn, không cần build tool -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.5/firebase-database-compat.js"></script>
+
+  <script>
+    // ===== 1) DÁN CONFIG FIREBASE CỦA BẠN VÀO ĐÂY =====
+    const firebaseConfig = {
+      apiKey: "AIzaSyCcii21xRYsF5t9Va4-f7a3W7YgRwCl1zY",
+      authDomain: "testgame001-86d26.firebaseapp.com",
+      databaseURL: "https://testgame001-86d26-default-rtdb.asia-southeast1.firebasedatabase.app",
+      projectId: "testgame001-86d26",
+      storageBucket: "testgame001-86d26.firebasestorage.app",
+      messagingSenderId: "68190312722",
+      appId: "1:68190312722:web:a9788022b62e7c655d3bcb",
+      measurementId: "G-27QPPFW1F5"
+    };
+
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+
+    // ===== 2) THAM SỐ NGƯỜI CHƠI =====
+    const urlParams = new URLSearchParams(location.search);
+    const PLAYER = (urlParams.get('p') || 'A').toUpperCase() === 'B' ? 'B' : 'A';
+    document.getElementById('title').textContent = `Player ${PLAYER}`;
+
+    const GAME_REF = db.ref('game10x10');
+    const ROWS = 10;
+    const COLS = 10;
+
+    let lastJson = '';
+
+    function clamp(n, min, max) {
+      return Math.max(min, Math.min(max, n));
+    }
+
+    function defaultState() {
+      return {
+        aRow: 1,
+        aCol: 1,
+        bRow: 10,
+        bCol: 10,
+        updatedAt: Date.now()
+      };
+    }
+
+    function normalizeState(state) {
+      const s = state || defaultState();
+      return {
+        aRow: clamp(Number(s.aRow) || 1, 1, ROWS),
+        aCol: clamp(Number(s.aCol) || 1, 1, COLS),
+        bRow: clamp(Number(s.bRow) || 10, 1, ROWS),
+        bCol: clamp(Number(s.bCol) || 10, 1, COLS),
+        updatedAt: Number(s.updatedAt) || Date.now()
+      };
+    }
+
+    function buildBoard(state) {
+      const board = Array.from({ length: ROWS }, () => Array(COLS).fill(''));
+      const aKey = `${state.aRow - 1},${state.aCol - 1}`;
+      const bKey = `${state.bRow - 1},${state.bCol - 1}`;
+
+      if (aKey === bKey) {
+        board[state.aRow - 1][state.aCol - 1] = 'X';
+      } else {
+        board[state.aRow - 1][state.aCol - 1] = 'A';
+        board[state.bRow - 1][state.bCol - 1] = 'B';
+      }
+
+      return board;
+    }
+
+    function render(state) {
+      const safe = normalizeState(state);
+      const json = JSON.stringify(safe);
+      if (json === lastJson) return;
+      lastJson = json;
+
+      document.getElementById('status').textContent =
+        `A(${safe.aRow},${safe.aCol}) | B(${safe.bRow},${safe.bCol})`;
+
+      const board = buildBoard(safe);
+      const boardEl = document.getElementById('board');
+      boardEl.innerHTML = '';
+
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const val = board[r][c];
+          const cell = document.createElement('div');
+          cell.className = 'cell';
+          if (val) {
+            cell.classList.add(val);
+            cell.textContent = val;
+          }
+          boardEl.appendChild(cell);
+        }
+      }
+    }
+
+    function initIfNeeded() {
+      GAME_REF.transaction((current) => {
+        if (current) return current;
+        return defaultState();
+      });
+    }
+
+    function moveDir(dir) {
+      const key = PLAYER === 'A' ? 'a' : 'b';
+      const rowKey = `${key}Row`;
+      const colKey = `${key}Col`;
+
+      GAME_REF.transaction((current) => {
+        const s = normalizeState(current);
+        if (dir === 'up') s[rowKey]--;
+        if (dir === 'down') s[rowKey]++;
+        if (dir === 'left') s[colKey]--;
+        if (dir === 'right') s[colKey]++;
+        s[rowKey] = clamp(s[rowKey], 1, ROWS);
+        s[colKey] = clamp(s[colKey], 1, COLS);
+        s.updatedAt = Date.now();
+        return s;
+      });
+    }
+
+    function resetGame() {
+      GAME_REF.set(defaultState());
+    }
+
+    // onValue là listener realtime: chạy ngay khi gắn vào và mỗi khi dữ liệu đổi
+    GAME_REF.on('value', (snapshot) => {
+      render(snapshot.val());
+    });
+
+    initIfNeeded();
+  </script>
+</body>
 </html>
